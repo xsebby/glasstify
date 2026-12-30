@@ -541,8 +541,9 @@
     }
     shifts.sort((a, b) => a - b);
     const mid = shifts[shifts.length >> 1] ?? 0;
-    if (shifts.length < 4 || Math.abs(mid) < 700) return found; // people time lines a little differently
-    if (Math.abs(shifts[Math.floor(shifts.length * 0.8)] - shifts[Math.floor(shifts.length * 0.2)]) > 1500) return null;
+    if (shifts.length < 4) return found;
+    if (shifts[Math.floor(shifts.length * 0.8)] - shifts[Math.floor(shifts.length * 0.2)] > 1500) return null;
+    if (Math.abs(mid) < 700) return found; // people time lines a little differently
     const move = (w) => ({ ...w, at: w.at + mid, end: w.end + mid });
     return { ...found, lines: found.lines.map((l) => ({ ...move(l), words: l.words.map(move), backing: (l.backing ?? []).map(move) })) };
   };
@@ -600,7 +601,7 @@
   };
 
   const lyricsCache = new Map();
-  const findLyrics = async (track) => {
+  const findLyrics = async (track, meanwhile) => {
     const { online } = settings, key = `${track.uri} ${online}`;
     if (lyricsCache.has(key)) return lyricsCache.get(key);
     let failed = false;
@@ -609,15 +610,21 @@
     const attempt = async (fn) => { try { return await fn(); } catch (e) { failed = true; console.warn('[glasstify] lyrics', e); return null; } };
     const id = track.uri.startsWith('spotify:track:') ? track.uri.split(':')[2] : null;
     const wanted = settings.online && track.name && track.artistName;
-    const [spotify, bini] = await Promise.all([id ? attempt(() => spotifyLyrics(id)) : null, wanted ? attempt(() => SOURCES.bini(track)) : null]);
+    const own = id ? attempt(() => spotifyLyrics(id)) : null;
+    // When the others are slow, Spotify's lyrics show until something better arrives.
+    let searching = true;
+    if (wanted) setTimeout(async () => { const early = await own; if (early && searching) meanwhile?.(early); }, 900);
+    const [spotify, bini] = await Promise.all([own, wanted ? attempt(() => SOURCES.bini(track)) : null]);
     const timed = (found) => (found?.lines?.length && found.by === 'word' ? matchRecording(found, spotify) : null);
     let best = timed(bini);
     if (!best && allowed()) best = timed(await attempt(() => SOURCES.unison(track)));
     if (!best) best = spotify;
     if (allowed() && (!best || best.by === 'none')) {
-      const lrc = await attempt(() => SOURCES.lrclib(track));
-      if (lrc?.lines?.length && (!best || lrc.by === 'line')) best = lrc;
+      let lrc = await attempt(() => SOURCES.lrclib(track));
+      lrc = lrc?.lines?.length ? matchRecording(lrc, spotify) : null;
+      if (lrc && (!best || lrc.by === 'line')) best = lrc;
     }
+    searching = false;
     // A miss caused by a failed request is not remembered, so opening the player again retries it.
     // Nor is a search that was cut short by switching online lyrics off.
     if (best?.by === 'word' || (!failed && settings.online === online)) {
@@ -764,7 +771,7 @@
     const found = await findLyrics({
       uri: item.uri, name: item.name ?? item.metadata?.title, artistName: item.artists?.[0]?.name ?? item.metadata?.artist_name,
       album: item.album?.name ?? item.metadata?.album_title, length: item.duration?.milliseconds || Spicetify.Player.getDuration() || 0,
-    });
+    }, (early) => { if (!dead && lyricsFor === want) drawLyrics(early); });
     if (dead || lyricsFor !== want) return;
     if (!lyricsCache.has(want)) lyricsFor = null; // a request failed: opening the stage again retries
     drawLyrics(found);
@@ -982,8 +989,7 @@
     code,
     el('div', { className: 'gl-actions' },
       el('button', { type: 'button', textContent: 'Copy my look', onclick: async () => {
-        const { online, ...rest } = readStore(STORE) ?? {};
-        const mine = JSON.stringify(rest);
+        const mine = JSON.stringify(Object.fromEntries([...SPEC].filter(([k, o]) => k !== 'online' && settings[k] !== o.initial).map(([k]) => [k, settings[k]])));
         code.value = mine;
         try { await (Spicetify.Platform.ClipboardAPI?.copy(mine) ?? navigator.clipboard.writeText(mine)); setText(status, 'Copied. Send it to someone or keep it.'); } catch { code.select(); setText(status, 'Press ⌘C to copy it.'); }
       } }),

@@ -25,6 +25,7 @@ const inPage = async () => {
   const theirs = { by: 'line', lines: texts.map((t, i) => line(t, i * 4000 + 5000)) };
   check('another intro is shifted into place', L.matchRecording({ by: 'word', lines: texts.map((t, i) => line(t, i * 4000 + 3000)) }, theirs)?.lines[0].at === 5000);
   check('another song is refused', L.matchRecording({ by: 'word', lines: texts.map((_, i) => line(`nothing alike ${i}`, i * 4000)) }, theirs) === null);
+  check('a version with an extra passage is refused', L.matchRecording({ by: 'word', lines: texts.map((t, i) => line(t, i * 4000 + (i > 3 ? 10000 : 5000))) }, theirs) === null);
   const est = L.estimateWords({ at: 1000, text: 'a longer word' }, 3000);
   check('estimated words stay inside the line', est.length === 3 && est[0].at === 1000 && est[2].end <= 3000);
 
@@ -51,14 +52,28 @@ const inPage = async () => {
 
     G.settings.set({ online: false }); press('Midnight');
     check('a preset keeps online lyrics off', G.settings.get().online === false);
+    // A lyrics service that hangs must not keep Spotify's own lyrics off the screen
+    const current = P.data.item.uri, slowFetch = window.fetch;
+    window.fetch = (url, ...rest) => (/binimum/.test(String(url)) ? new Promise((_, no) => setTimeout(() => no(new Error('slow')), 1500)) : slowFetch(url, ...rest));
+    try {
+      G.settings.set({ online: true });
+      let early = null;
+      const own = await L.spotifyLyrics(current.split(':')[2]).catch(() => null);
+      const slow = L.findLyrics({ uri: `${current}:y`, name: 'Zzqx', artistName: 'Nobody', album: '', length: 1000 }, (l) => { early = l; });
+      await wait(1300);
+      check("Spotify's lyrics show while a service hangs", !own || early?.lines.length === own.lines.length);
+      await slow;
+    } finally { window.fetch = slowFetch; setLook(); }
+
     const asked = [], realFetch = window.fetch;
     window.fetch = async (url, ...rest) => {
       if (!/binimum|lrc\.red|unison|lrclib/.test(String(url))) return realFetch(url, ...rest);
       asked.push(new URL(url).hostname);
       G.settings.set({ online: false }); // switched off while the first request is on its way
-      return new Response('{"results":[]}');
+      return Object.defineProperty(new Response('{"results":[]}'), 'url', { value: String(url) });
     };
     const lookup = () => L.findLyrics({ uri: 'check:1', name: 'x', artistName: 'y', album: '', length: 1000 });
+    G.settings.set({ online: false });
     try { await lookup(); const off = asked.length; G.settings.set({ online: true }); await lookup(); G.settings.set({ online: true }); await lookup(); check('switching online lyrics off stops the search', off === 0 && asked.length === 2, asked); } finally { setLook(); window.fetch = realFetch; }
     setLook();
 
