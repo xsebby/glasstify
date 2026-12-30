@@ -191,10 +191,10 @@
     if (!src) return;
     try {
       const { h, s } = await palette(src);
-      if (pageArt !== src) return;
+      if (dead || pageArt !== src) return;
       setVar('--gl-page-h', h.toFixed(1));
       setVar('--gl-page-s', `${Math.round(Math.min(s, 0.62) * 100)}%`);
-    } catch { if (pageArt === src) root.classList.remove('gl-has-page'); }
+    } catch { if (!dead && pageArt === src) root.classList.remove('gl-has-page'); }
   };
   onCleanup(() => { root.classList.remove('gl-has-page'); setVar('--gl-page-h'); setVar('--gl-page-s'); });
 
@@ -280,7 +280,11 @@
     let lyrics;
     try {
       lyrics = (await Spicetify.CosmosAsync.get(`https://spclient.wg.spotify.com/color-lyrics/v2/track/${id}?format=json&vocalRemoval=false&market=from_token`))?.lyrics;
-    } catch {}
+    } catch {
+      if (dead || lyricsFor !== uri) return;
+      lyricsFor = null; // so opening the stage again retries
+      return note('No lyrics for this song.');
+    }
     if (lyricsFor !== uri || dead) return;
     const synced = lyrics?.syncType && lyrics.syncType !== 'UNSYNCED';
     const parsed = (lyrics?.lines ?? []).map((l) => ({ at: +l.startTimeMs, text: l.words?.trim() || '♪' }));
@@ -348,7 +352,7 @@
     setVar('--gl-art', `url("${CSS.escape(src).replace(/\\([:/.])/g, '$1')}")`);
     try {
       const { h, s } = await palette(src);
-      if (trackArt !== src) return;
+      if (dead || trackArt !== src) return;
       setVar('--gl-h', h.toFixed(1));
       setVar('--gl-s', `${Math.round(Math.min(s, 0.85) * 100)}%`);
     } catch {}
