@@ -15,7 +15,7 @@
     if (dead) return;
   }
 
-  const { Player } = Spicetify;
+  // Always go through Spicetify.Player: Spicetify replaces that object while it starts up.
   const root = document.documentElement;
   const $ = (sel, from = document) => from.querySelector(sel);
   const el = (tag, props = {}, ...children) => {
@@ -194,7 +194,7 @@
       if (pageArt !== src) return;
       setVar('--gl-page-h', h.toFixed(1));
       setVar('--gl-page-s', `${Math.round(Math.min(s, 0.62) * 100)}%`);
-    } catch { root.classList.remove('gl-has-page'); }
+    } catch { if (pageArt === src) root.classList.remove('gl-has-page'); }
   };
   onCleanup(() => { root.classList.remove('gl-has-page'); setVar('--gl-page-h'); setVar('--gl-page-s'); });
 
@@ -215,7 +215,7 @@
     }
     syncPageTint();
     // The track restored at launch arrives without a songchange event.
-    if (Player.data?.item?.uri !== trackUri) syncTrack();
+    if (Spicetify.Player.data?.item?.uri !== trackUri) syncTrack();
   };
   let bindTimer = 0;
   const queueBind = () => { bindTimer ||= setTimeout(() => { bindTimer = 0; if (!dead) bind(); }, 120); };
@@ -249,17 +249,17 @@
   const artist = el('div', { className: 'gl-artist' });
   const elapsed = el('span'), remaining = el('span');
   const seek = el('input', { type: 'range', min: 0, max: 1000, value: 0, className: 'gl-range', attrs: { 'aria-label': 'Seek' } });
-  const playBtn = button('Play or pause', 'play', () => Player.togglePlay(), 40);
+  const playBtn = button('Play or pause', 'play', () => Spicetify.Player.togglePlay(), 40);
   const lyricsBox = el('div', { className: 'gl-lyrics' });
   const closeBtn = button('Close', 'close', () => toggleStage(false), 20);
   closeBtn.classList.add('gl-close');
-  const stage = el('div', { id: 'gl-stage', inert: true, attrs: { role: 'dialog', 'aria-label': 'Now playing' } },
+  const stage = el('div', { id: 'gl-stage', inert: true, tabIndex: -1, attrs: { role: 'dialog', 'aria-label': 'Now playing' } },
     wash, closeBtn,
     el('div', { className: 'gl-now' },
       cover,
       el('div', { className: 'gl-meta' }, title, artist),
       el('div', { className: 'gl-seek' }, seek, el('div', { className: 'gl-times' }, elapsed, remaining)),
-      el('div', { className: 'gl-transport' }, button('Previous', 'prev', () => Player.back(), 34), playBtn, button('Next', 'next', () => Player.next(), 34))),
+      el('div', { className: 'gl-transport' }, button('Previous', 'prev', () => Spicetify.Player.back(), 34), playBtn, button('Next', 'next', () => Spicetify.Player.next(), 34))),
     lyricsBox);
   document.body.append(stage);
   onCleanup(() => stage.remove());
@@ -271,7 +271,7 @@
   const note = (text) => { lines = []; active = -1; lyricsBox.replaceChildren(el('p', { className: 'gl-note', textContent: text })); };
 
   const loadLyrics = async () => {
-    const uri = Player.data?.item?.uri;
+    const uri = Spicetify.Player.data?.item?.uri;
     if (!open || !uri || lyricsFor === uri) return;
     lyricsFor = uri;
     const [, type, id] = uri.split(':');
@@ -287,7 +287,7 @@
     if (!parsed.length) return note('No lyrics for this song.');
     lines = parsed.map((line) => {
       const node = el(synced ? 'button' : 'p', { className: 'gl-line', textContent: line.text, dir: 'auto' });
-      if (synced) { node.type = 'button'; node.onclick = () => Player.seek(line.at); }
+      if (synced) { node.type = 'button'; node.onclick = () => Spicetify.Player.seek(line.at); }
       return { ...line, node };
     });
     active = -1;
@@ -303,7 +303,7 @@
 
   const tick = () => {
     if (!open || document.hidden) return;
-    const at = Player.getProgress() ?? 0, total = Player.getDuration() || 0;
+    const at = Spicetify.Player.getProgress() ?? 0, total = Spicetify.Player.getDuration() || 0;
     if (!seeking && total) {
       const value = Math.round((at / total) * 1000);
       if (+seek.value !== value) { seek.value = value; seek.style.setProperty('--gl-fill', `${value / 10}%`); }
@@ -325,14 +325,14 @@
   };
 
   const syncPlaying = () => {
-    const playing = Player.isPlaying();
+    const playing = Spicetify.Player.isPlaying();
     stage.classList.toggle('gl-playing', playing);
     playBtn.replaceChildren(icon(ICONS[playing ? 'pause' : 'play'], 40));
   };
 
   let trackArt = null, trackUri = null;
   const syncTrack = async () => {
-    const item = Player.data?.item;
+    const item = Spicetify.Player.data?.item;
     trackUri = item?.uri;
     const meta = item?.metadata ?? {};
     setText(title, item?.name ?? meta.title ?? 'Nothing playing');
@@ -357,9 +357,10 @@
 
   let ticker = 0;
   const toggleStage = (to = !open) => {
-    if (to === open || (to && !Player.data?.item)) return;
+    if (to === open || (to && !Spicetify.Player.data?.item)) return;
     open = to;
     stage.inert = !to;
+    $('#main').inert = to; // the covered app must not take focus or clicks
     root.classList.toggle('gl-stage-open', to);
     clearInterval(ticker);
     if (to) {
@@ -367,18 +368,18 @@
       ticker = setInterval(tick, 150);
       active = -1;
       syncTrack(); tick();
-      closeBtn.focus({ preventScroll: true });
+      stage.focus({ preventScroll: true }); // not a button, so Space still plays and pauses
     } else returnFocus?.focus?.({ preventScroll: true });
   };
   api.toggleStage = toggleStage;
-  onCleanup(() => clearInterval(ticker));
+  onCleanup(() => { clearInterval(ticker); $('#main').inert = false; });
 
   seek.addEventListener('input', () => {
     seeking = true;
     seek.style.setProperty('--gl-fill', `${seek.value / 10}%`);
-    setText(elapsed, clock((seek.value / 1000) * Player.getDuration()));
+    setText(elapsed, clock((seek.value / 1000) * Spicetify.Player.getDuration()));
   });
-  seek.addEventListener('change', () => { seeking = false; Player.seek(Math.round((seek.value / 1000) * Player.getDuration())); });
+  seek.addEventListener('change', () => { seeking = false; Spicetify.Player.seek(Math.round((seek.value / 1000) * Spicetify.Player.getDuration())); });
 
   // The cover in the player and the full screen button open the stage. Option-click keeps Spotify's own action.
   listen(document, 'click', (e) => {
@@ -393,8 +394,8 @@
   }, true);
 
   for (const [type, fn] of [['songchange', syncTrack], ['onplaypause', syncPlaying]]) {
-    Player.addEventListener(type, fn);
-    onCleanup(() => Player.removeEventListener(type, fn));
+    Spicetify.Player.addEventListener(type, fn);
+    onCleanup(() => Spicetify.Player.removeEventListener(type, fn));
   }
   bind();
   syncTrack();

@@ -30,10 +30,11 @@ const send = (method, params = {}) => new Promise((ok) => {
   pending.set(++seq, ok);
   ws.send(JSON.stringify({ id: seq, method, params }));
 });
-setTimeout(() => { console.error('timed out'); process.exit(1); }, 30_000).unref();
+setTimeout(() => { console.error('timed out'); process.exit(1); }, Number(process.env.CDP_TIMEOUT ?? 10_000)).unref();
 
 const evaluate = async (expression) => {
   const { result } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (!result) { console.error('the page went away'); process.exitCode = 1; return; }
   if (result.exceptionDetails) {
     console.error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
     process.exitCode = 1;

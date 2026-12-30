@@ -1,6 +1,6 @@
 // Push theme/ into a running Spotify without restarting it: node tools/live.mjs
 import { readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const read = (f) => readFileSync(new URL(`../theme/${f}`, import.meta.url), 'utf8');
@@ -11,4 +11,5 @@ const js = `(() => {
   ${read('theme.js')}
   return 'ok';
 })()`;
-execFileSync(process.execPath, [fileURLToPath(new URL('./cdp.mjs', import.meta.url)), 'eval', js], { stdio: 'inherit' });
+const { status } = spawnSync(process.execPath, [fileURLToPath(new URL('./cdp.mjs', import.meta.url)), 'eval', js], { stdio: 'inherit' });
+process.exitCode = status ?? 1;
