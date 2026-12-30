@@ -25,4 +25,5 @@ if ! spicetify apply >"$log" 2>&1 && ! spicetify backup apply >"$log" 2>&1; then
 Spicetify could not patch Spotify. If it says it cannot write to the app, allow your
 terminal in System Settings > Privacy & Security > App Management, reopen it and retry."
 fi
+"$here/icon.sh" --saved || echo "Your icon could not be put back." >&2
 echo "Glasstify is installed. Its settings are in Spotify's profile menu."
